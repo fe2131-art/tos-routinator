@@ -1,0 +1,214 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Routinator, packaged
+    # unmodified from the NLnet
+    # Labs Docker Hub image
+    # nlnetlabs/routinator,
+    # version-pinned to the
+    # v0.16.2 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # v0.16.2 is the latest stable
+    # upstream release and the
+    # binary reports Routinator
+    # 0.16.2 (verified live).
+    # Licence: BSD-3-Clause
+    # (upstream LICENSE bundled
+    # verbatim as upstream-
+    # LICENSE.txt); Routinator is
+    # developed by NLnet Labs and
+    # the NLnet Labs name is not
+    # used to endorse this
+    # package.
+    # Routinator is an RPKI
+    # validator: it periodically
+    # fetches the signed RPKI data
+    # published by the five
+    # Regional Internet Registries
+    # (AFRINIC, APNIC, ARIN,
+    # LACNIC and RIPE NCC) and
+    # their delegated publication
+    # points, validates it against
+    # the bundled trust anchor
+    # locators (no separate init
+    # step or TAL acceptance is
+    # needed in this version), and
+    # serves the resulting
+    # validated payloads over HTTP
+    # and the RPKI-to-Router (RTR)
+    # protocol for your routers.
+    # One container, no external
+    # database.
+    image: nlnetlabs/routinator:v0.16.2
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at
+    # /home/routinator/.rpki-
+    # cache. Routinator keeps its
+    # local RPKI repository cache
+    # under repository/ in that
+    # folder; it creates the
+    # subdirectories itself on
+    # first start and reuses the
+    # cache on restart (verified
+    # live). The cache can grow to
+    # hundreds of megabytes and
+    # many small files. Privacy:
+    # the cache holds only public
+    # RPKI data and fetch status,
+    # no credentials or user data;
+    # deleting the app data folder
+    # deletes the cache and the
+    # next start fetches
+    # everything again.
+    # First start needs outbound
+    # internet access: until the
+    # first fetch and validation
+    # run completes, the HTTP
+    # endpoints answer 503 and the
+    # data set is empty; it then
+    # refreshes every 600 seconds.
+    # If outbound HTTPS (443) and
+    # rsync (873) are blocked, the
+    # data set stays empty.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/home/routinator/.rpki-cache
+    # Two ports are published
+    # because Routinator has two
+    # services. The HTTP service
+    # (8323 inside the container,
+    # Routinator's own port) is at
+    # http://<NAS>:18929 with the
+    # web UI at /ui/, plain-text
+    # status at /status,
+    # Prometheus metrics at
+    # /metrics, the validated data
+    # set as JSON at /json and a
+    # prefix validity checker at
+    # /validity. The RTR service
+    # (3323 inside the container)
+    # is at <NAS>:19029 for
+    # routers to fetch validated
+    # payloads; publishing HTTP
+    # alone would leave the RTR
+    # service, the main way
+    # routers consume the data,
+    # unreachable. The extra HTTP
+    # listener on 9556 that the
+    # upstream image also opens by
+    # default is not used here,
+    # because 8323 already serves
+    # /metrics.
+    # WARNING: there is NO
+    # authentication on either
+    # service and both are
+    # unencrypted, so anyone who
+    # can reach these ports can
+    # read the validated RPKI
+    # data, status and metrics,
+    # run validity checks and
+    # connect as an RTR client.
+    # Keep both ports on your
+    # trusted LAN only and never
+    # forward them to the
+    # internet. No default
+    # credential is packaged.
+    ports:
+      - "18929:8323"
+      - "19029:3323"
+    # Only the timezone and HOME
+    # are set. No credential or
+    # secret is packaged or
+    # needed.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/home/routinator
+    # user: "0:0" is DELIBERATE
+    # for the start wrapper only:
+    # the wrapper creates the
+    # repository directory and
+    # chowns the top of the TOS
+    # data folder to uid/gid 1012,
+    # then drops privileges with
+    # BusyBox setpriv (present in
+    # the image, verified) and
+    # Routinator itself runs as
+    # the unprivileged routinator
+    # user uid/gid 1012, the
+    # image's own default user.
+    # The chown is not recursive
+    # because the cache holds many
+    # small files that Routinator
+    # itself creates as uid 1012.
+    # No privileged mode, host
+    # networking or device access
+    # is needed (both ports are
+    # above the privileged range).
+    # This root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in the
+    # submission Remarks.
+    # Third-party API disclosure:
+    # Routinator connects out to
+    # the five RIR trust anchors
+    # and to delegated RPKI
+    # publication points
+    # worldwide, over HTTPS (RRDP,
+    # port 443) and rsync (port
+    # 873), to fetch public signed
+    # RPKI objects; the requests
+    # carry no user data,
+    # credentials or telemetry,
+    # only the fetch itself, which
+    # reveals this NAS's public IP
+    # address to those servers. It
+    # makes no other third-party
+    # API calls.
+    user: "0:0"
+    # Authentication: none, by
+    # upstream design; see the
+    # ports warning above. The
+    # wrapper below only prepares
+    # the cache directory, fixes
+    # its ownership and drops
+    # privileges before starting
+    # Routinator with the HTTP and
+    # RTR listeners.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /home/routinator/.rpki-cache/repository
+        chown 1012:1012 /home/routinator/.rpki-cache /home/routinator/.rpki-cache/repository
+        exec setpriv --reuid=1012 --regid=1012 --clear-groups /sbin/tini -- routinator server --rtr 0.0.0.0:3323 --http 0.0.0.0:8323
+    # Healthcheck sends a plain
+    # HTTP request to /status with
+    # BusyBox nc (present in the
+    # image, verified live: it
+    # returns an HTTP response
+    # line) and requires an HTTP
+    # response, so it passes while
+    # Routinator serves, including
+    # the 503 it answers during
+    # the first validation run,
+    # and fails when nothing
+    # listens. Whether data has
+    # actually been fetched is
+    # reported by the vrps count
+    # in /status and /metrics, not
+    # by this probe.
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "printf 'GET /status HTTP/1.0\\r\\n\\r\\n' | nc -w 5 127.0.0.1 8323 | head -n 1 | grep -q '^HTTP/'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18929
+    protocol: http
