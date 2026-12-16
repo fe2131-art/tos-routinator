@@ -126,31 +126,16 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - HOME=/home/routinator
-    # user: "0:0" is DELIBERATE
-    # for the start wrapper only:
-    # the wrapper creates the
-    # repository directory and
-    # chowns the top of the TOS
-    # data folder to uid/gid 1012,
-    # then drops privileges with
-    # BusyBox setpriv (present in
-    # the image, verified) and
-    # Routinator itself runs as
-    # the unprivileged routinator
-    # user uid/gid 1012, the
-    # image's own default user.
-    # The chown is not recursive
-    # because the cache holds many
-    # small files that Routinator
-    # itself creates as uid 1012.
-    # No privileged mode, host
-    # networking or device access
-    # is needed (both ports are
-    # above the privileged range).
-    # This root-start reason is
-    # disclosed in the .lang in
-    # all 26 languages and in the
-    # submission Remarks.
+    # Non-root: the container runs as the unprivileged
+    # routinator user uid/gid 1012, the image's own default
+    # user. The start wrapper only creates the repository
+    # directory inside the TOS data folder, which the
+    # installer already owns to this user, and runs
+    # Routinator as 1012 with setpriv --keep-groups. The
+    # chown is not recursive because the cache holds many
+    # small files that Routinator itself creates as uid 1012.
+    # No privileged mode, host networking or device access
+    # is needed (both ports are above the privileged range).
     # Third-party API disclosure:
     # Routinator connects out to
     # the five RIR trust anchors
@@ -167,7 +152,7 @@ services:
     # address to those servers. It
     # makes no other third-party
     # API calls.
-    user: "0:0"
+    user: "1012:1012"
     # Authentication: none, by
     # upstream design; see the
     # ports warning above. The
@@ -184,7 +169,7 @@ services:
         set -e
         mkdir -p /home/routinator/.rpki-cache/repository
         chown 1012:1012 /home/routinator/.rpki-cache /home/routinator/.rpki-cache/repository
-        exec setpriv --reuid=1012 --regid=1012 --clear-groups /sbin/tini -- routinator server --rtr 0.0.0.0:3323 --http 0.0.0.0:8323
+        exec setpriv --reuid=1012 --regid=1012 --keep-groups /sbin/tini -- routinator server --rtr 0.0.0.0:3323 --http 0.0.0.0:8323
     # Healthcheck sends a plain
     # HTTP request to /status with
     # BusyBox nc (present in the
